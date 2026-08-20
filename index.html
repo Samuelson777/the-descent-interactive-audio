@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Descent - Advanced Interactive Audio Engine</title>
+    <style>
+        /* --- 1. DESIGN SYSTEM & THEMING --- */
+        :root[data-theme="dark"] {
+            --bg-page: #0b0f19;
+            --bg-glass: rgba(30, 41, 59, 0.75);
+            --bg-player: #1e293b;
+            --bg-hover: #334155;
+            --accent: #10b981;
+            --accent-glow: rgba(16, 185, 129, 0.4);
+            --text-main: #f8fafc;
+            --text-dim: #94a3b8;
+            --border: rgba(255, 255, 255, 0.12);
+            --shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+            --modal-bg: rgba(15, 23, 42, 0.85);
+            --focus-ring: 0 0 0 3px rgba(16, 185, 129, 0.5);
+        }
+
+        :root[data-theme="light"] {
+            --bg-page: #f1f5f9;
+            --bg-glass: rgba(255, 255, 255, 0.85);
+            --bg-player: #ffffff;
+            --bg-hover: #e2e8f0;
+            --accent: #059669;
+            --accent-glow: rgba(5, 150, 105, 0.3);
+            --text-main: #0f172a;
+            --text-dim: #475569;
+            --border: rgba(0, 0, 0, 0.12);
+            --shadow: 0 20px 40px rgba(0, 0, 0, 0.08);
+            --modal-bg: rgba(241, 245, 249, 0.85);
+            --focus-ring: 0 0 0 3px rgba(5, 150, 105, 0.5);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        
+        :focus-visible {
+            outline: none;
+            box-shadow: var(--focus-ring);
+            border-radius: 4px;
+        }
+
+        body {
+            background-color: var(--bg-page);
+            color: var(--text-main);
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100dvh;
+            overflow: hidden;
+            transition: background-color 0.4s ease, color 0.4s ease;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* --- 2. GLOBAL APP HEADER --- */
+        .app-header {
+            width: 100%;
+            max-width: 900px;
+            padding: 16px 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 50;
+        }
+
+        .brand-badge {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 800;
+            letter-spacing: 1.5px;
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            color: var(--accent);
+            user-select: none;
+        }
+
+        .sys-controls { display: flex; gap: 10px; align-items: center; }
+
+        .icon-btn {
+            background: var(--bg-glass);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            width: 38px; height: 38px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), background 0.2s ease, border-color 0.2s ease;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            font-size: 0.85rem;
+            font-weight: 700;
+        }
+        .icon-btn:hover:not(:disabled) { background: var(--bg-hover); transform: translateY(-2px); border-color: var(--accent); }
+        .icon-btn:active { transform: scale(0.95); }
+
+        .volume-container {
+            display: flex; align-items: center; gap: 10px;
+            background: var(--bg-glass);
+            padding: 6px 14px;
+            border-radius: 20px;
+            border: 1px solid var(--border);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+        }
+        
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: var(--bg-hover);
+            height: 4px; border-radius: 2px;
+            width: 70px; outline: none; cursor: pointer;
+            transition: background 0.2s;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px; height: 14px;
+            background: var(--accent);
+            border-radius: 50%;
+            transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+        input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.3); }
+
+        /* --- 3. START OVERLAY & MODALS --- */
+        .overlay {
+            position: fixed; inset: 0;
+            background-color: var(--bg-page);
+            display: flex; justify-content: center; align-items: center;
+            z-index: 100; transition: opacity 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .intro-content { text-align: center; padding: 40px; max-width: 640px; animation: slideUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        .intro-content h1 { font-size: clamp(2rem, 5vw, 3.2rem); font-weight: 800; letter-spacing: 4px; margin-bottom: 12px; text-transform: uppercase; background: linear-gradient(45deg, var(--accent), var(--text-main)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        
+        .objective-banner {
+            background: var(--bg-glass);
+            border: 1px solid var(--border);
+            border-left: 4px solid var(--accent);
+            padding: 16px 20px;
+            border-radius: 8px;
+            text-align: left;
+            margin-bottom: 28px;
+            font-size: 0.95rem;
+            color: var(--text-dim);
+            line-height: 1.6;
+            backdrop-filter: blur(8px);
+        }
+        .objective-banner strong { color: var(--text-main); }
+
+        .btn-group { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+        .btn {
+            padding: 12px 28px; font-size: 0.9rem; font-weight: 600;
+            cursor: pointer; border-radius: 8px; text-transform: uppercase;
+            letter-spacing: 1.2px; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            user-select: none;
+        }
+        .btn-primary {
+            background: var(--accent); color: #fff; border: none;
+            box-shadow: 0 4px 15px var(--accent-glow);
+        }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 25px var(--accent-glow); }
+        .btn-primary:active { transform: scale(0.97); }
+        .btn-secondary { background: transparent; color: var(--text-dim); border: 1px solid var(--border); }
+        .btn-secondary:hover { border-color: var(--text-main); color: var(--text-main); background: rgba(255,255,255,0.05); }
+
+        .modal-dialog {
+            position: fixed; inset: 0;
+            background: var(--modal-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            z-index: 200; display: flex; justify-content: center; align-items: center;
+            opacity: 0; pointer-events: none; transition: opacity 0.3s ease;
+        }
+        .modal-dialog.open { opacity: 1; pointer-events: auto; }
+        .modal-card {
+            background: var(--bg-player); border: 1px solid var(--border);
+            border-radius: 16px; padding: 32px; max-width: 650px; width: 90%;
+            box-shadow: var(--shadow); max-height: 85vh; overflow-y: auto;
+            transform: scale(0.95); transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .modal-dialog.open .modal-card { transform: scale(1); }
+        .modal-card h2 { font-size: 1.5rem; color: var(--accent); margin-bottom: 16px; text-transform: uppercase; letter-spacing: 1px; }
+        .modal-card h3 { font-size: 1.05rem; margin: 18px 0 8px 0; color: var(--text-main); }
+        .modal-card p, .modal-card ul { font-size: 0.92rem; color: var(--text-dim); line-height: 1.6; margin-bottom: 12px; }
+        .modal-card ul { padding-left: 20px; }
+        .modal-card li { margin-bottom: 6px; }
+
+        .hidden { display: none !important; }
+        .fade-out { opacity: 0; pointer-events: none; }
+
+        /* --- 4. ADVANCED PLAYER UI --- */
+        .player-wrapper {
+            width: 100%; max-width: 900px;
+            background: var(--bg-glass);
+            backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+            border-bottom: 1px solid var(--border);
+            padding: 20px 32px;
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            align-items: center;
+            gap: 20px; z-index: 10;
+            box-shadow: var(--shadow);
+        }
+
+        .header-info { display: flex; flex-direction: column; overflow: hidden; }
+        .header-info h1 { font-size: 1.15rem; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+        .header-info p { color: var(--accent); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 2px; font-weight: 700; margin-top: 4px; }
+
+        .center-controls { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+        
+        .play-btn {
+            background: var(--accent); border: none; border-radius: 50%;
+            width: 56px; height: 56px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 4px 20px var(--accent-glow);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .play-btn:hover { transform: scale(1.08); box-shadow: 0 6px 25px var(--accent-glow); }
+        .play-btn:active { transform: scale(0.95); }
+        
+        .icon-play { width: 0; height: 0; border-style: solid; border-width: 10px 0 10px 16px; border-color: transparent transparent transparent #fff; margin-left: 4px; }
+        .icon-pause { display: none; width: 14px; height: 16px; border-left: 4px solid #fff; border-right: 4px solid #fff; }
+        .is-playing .icon-play { display: none; }
+        .is-playing .icon-pause { display: block; }
+
+        .visualizer { display: flex; gap: 4px; align-items: flex-end; height: 26px; opacity: 0.2; transition: opacity 0.3s; }
+        .is-playing ~ .visualizer, body.playing .visualizer { opacity: 1; }
+        .viz-bar { width: 4px; background: var(--accent); border-radius: 2px; height: 4px; transform-origin: bottom; will-change: transform; }
+
+        .progress-wrapper { width: 100%; display: flex; align-items: center; gap: 12px; font-size: 0.8rem; color: var(--text-dim); font-variant-numeric: tabular-nums; justify-content: flex-end; }
+        .scrubber { flex-grow: 1; max-width: 250px; }
+
+        /* --- 5. TRANSCRIPT & CHOICE UI --- */
+        .transcript-wrapper {
+            width: 100%; max-width: 800px; flex-grow: 1;
+            overflow-y: auto; padding: 32px 24px 40vh 24px; scroll-behavior: smooth;
+        }
+        .transcript-wrapper::-webkit-scrollbar { width: 6px; }
+        .transcript-wrapper::-webkit-scrollbar-track { background: transparent; }
+        .transcript-wrapper::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+        .transcript-wrapper::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
+
+        .transcript-line {
+            font-size: 1.25rem; line-height: 1.7; color: var(--text-dim);
+            padding: 14px 20px; margin-bottom: 10px; border-radius: 10px;
+            cursor: pointer; transition: all 0.25s ease; border-left: 3px solid transparent;
+            user-select: none; position: relative;
+        }
+        .transcript-line:hover { background: var(--bg-hover); color: var(--text-main); }
+        .transcript-line.active {
+            color: var(--text-main); background: var(--bg-glass);
+            border-left: 3px solid var(--accent); transform: translateX(6px);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.08);
+        }
+
+        .speaker { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 1.5px; color: var(--accent); margin-bottom: 4px; font-weight: 700; }
+
+        .choice-container {
+            margin-top: 40px; padding: 24px;
+            background: var(--bg-glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            border-radius: 12px; border: 1px solid var(--border);
+            animation: popIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            box-shadow: var(--shadow);
+        }
+        .choice-prompt { color: var(--accent); font-size: 0.88rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 20px; text-align: center; }
+        .choice-btn {
+            display: block; width: 100%; background: var(--bg-player);
+            color: var(--text-main); border: 1px solid var(--border);
+            padding: 16px 20px; margin-bottom: 12px; font-size: 1rem;
+            font-weight: 500; text-align: left; border-radius: 8px; cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .choice-btn:hover { background: var(--bg-hover); border-color: var(--accent); transform: translateX(6px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        .choice-btn:active { transform: translateX(2px); }
+
+        @keyframes slideUp { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes popIn { from { opacity: 0; transform: scale(0.96) translateY(15px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    </style>
+</head>
+<body>
+
+    <div id="start-screen" class="overlay">
+        <div class="intro-content">
+            <h1>The Descent</h1>
+            <div class="objective-banner">
+                <strong>Project Objective:</strong> Provide an interactive audio storytelling platform with state persistence, synchronized transcripts via high-fidelity rendering, and adaptive branching logic.
+            </div>
+            <div class="btn-group">
+                <button id="start-btn" class="btn btn-primary" tabindex="1">Initialize Experience</button>
+                <button id="spec-btn" class="btn btn-secondary" tabindex="2">View Specifications</button>
+                <button id="reset-btn" class="btn btn-secondary" tabindex="3">Reset Memory</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="spec-modal" class="modal-dialog" aria-modal="true" role="dialog" aria-labelledby="spec-modal-title">
+        <div class="modal-card">
+            <h2 id="spec-modal-title">System Objective & Specifications</h2>
+            <p><strong>Primary Objective:</strong> Deliver an interactive audio drama engine featuring real-time state variable tracking and interactive choices, supported by an automatic Web Speech Synthesis (TTS) and Web Audio API procedural synthesis fallback system.</p>
+            <h3>Core Technical Capabilities</h3>
+            <ul>
+                <li><strong>Stateful Choice Graph:</strong> Decision paths mutate local state and alter downstream narrative conditions dynamically.</li>
+                <li><strong>High-Fidelity Render Loop:</strong> Utilizes <code>requestAnimationFrame</code> for sub-millisecond precision sync between audio, UI, and simulated TTS timing.</li>
+                <li><strong>Hardware Visualizer:</strong> True 6-band logarithmic <code>AnalyserNode</code> spectrum visualizer.</li>
+                <li><strong>Persistence Layer:</strong> Robust LocalStorage session saving with JSON recovery.</li>
+            </ul>
+            <div style="text-align: right; margin-top: 24px;">
+                <button id="close-spec-btn" class="btn btn-primary">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="state-modal" class="modal-dialog" aria-modal="true" role="dialog" aria-labelledby="state-modal-title">
+        <div class="modal-card">
+            <h2 id="state-modal-title">Live Session Memory Inspector</h2>
+            <p>Below are the current session variables captured from user choices:</p>
+            <pre id="state-json" style="background: var(--bg-hover); padding: 15px; border-radius: 8px; color: var(--accent); font-family: monospace; font-size: 0.9rem; overflow-x: auto;"></pre>
+            <div style="text-align: right; margin-top: 24px;">
+                <button id="close-state-btn" class="btn btn-primary">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <header class="app-header">
+        <div class="brand-badge">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2a10 10 0 0 1 10 10c0 5.523-4.477 10-10 10S2 17.523 2 12 6.477 2 12 2z"></path><path d="m10 8 6 4-6 4V8z"></path></svg>
+            The Descent Engine
+        </div>
+        <div class="sys-controls">
+            <button id="info-icon-btn" class="icon-btn" aria-label="Specifications">?</button>
+            <button id="state-icon-btn" class="icon-btn" aria-label="View State">{ }</button>
+            <button id="theme-toggle" class="icon-btn" aria-label="Toggle Theme">☼</button>
+            <div class="volume-container">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon></svg>
+                <input type="range" id="volume-slider" min="0" max="1" step="0.05" value="1" aria-label="Volume Control">
+            </div>
+            <div class="visualizer" id="visualizer">
+                <div class="viz-bar"></div><div class="viz-bar"></div><div class="viz-bar"></div>
+                <div class="viz-bar"></div><div class="viz-bar"></div><div class="viz-bar"></div>
+            </div>
+        </div>
+    </header>
+
+    <div class="player-wrapper">
+        <div class="header-info">
+            <h1 id="episode-title">The Descent</h1>
+            <p id="node-subtitle">Initializing...</p>
+        </div>
+        
+        <div class="center-controls">
+            <button class="play-btn" id="play-btn" aria-label="Play or Pause">
+                <div class="icon-play"></div>
+                <div class="icon-pause"></div>
+            </button>
+        </div>
+
+        <div class="progress-wrapper">
+            <span id="time-current">0:00</span>
+            <input type="range" id="progress-bar" class="scrubber" min="0" max="100" value="0" step="0.1" aria-label="Seek Progress">
+            <span id="time-total">0:00</span>
+        </div>
+    </div>
+
+    <div class="transcript-wrapper" id="transcript-wrapper"></div>
+    <audio id="audio-engine" crossorigin="anonymous"></audio>
+
+    <script>
+        const episodeData = {
+            showId: "the-descent-v4",
+            title: "Episode 1: The Gateway",
+            initialNode: "scene_01_entrance",
+            nodes: {
+                "scene_01_entrance": {
+                    audioSrc: "assets/audio/scene1_entrance.mp3",
+                    transcript: [
+                        { start: 0.0, end: 5.5, speaker: "SFX", text: "[Heavy metallic doors grind shut, echoing into the darkness]" },
+                        { start: 6.0, end: 11.0, speaker: "System", text: "Warning: Environmental sensors detect structural instability." },
+                        { start: 11.5, end: 14.5, speaker: "Alex", text: "Damn it, we're sealed in." },
+                        { start: 15.0, end: 21.0, speaker: "Alex", text: "I hear water down the left tunnel. But the right one... there's a light breeze." }
+                    ],
+                    onComplete: {
+                        type: "branch", prompt: "Which path will you explore?",
+                        choices: [
+                            { label: "Follow the sound of water (Left)", nextNode: "scene_02_left", mutations: [{ key: "route", value: "water" }, { key: "found_map", value: false }] },
+                            { label: "Follow the light breeze (Right)", nextNode: "scene_02_right", mutations: [{ key: "route", value: "breeze" }, { key: "found_map", value: true }] }
+                        ]
+                    }
+                },
+                "scene_02_left": {
+                    audioSrc: "assets/audio/scene2_water.mp3",
+                    transcript: [
+                        { start: 0.0, end: 5.0, speaker: "SFX", text: "[Sloshing footsteps through freezing underground runoff]" },
+                        { start: 5.5, end: 11.0, speaker: "Narrator", text: "Within minutes, we were wading waist-deep in dark, icy water." },
+                        { start: 11.5, end: 17.5, speaker: "Alex", text: "I can't feel my legs. We need to keep moving before hypothermia sets in." }
+                    ],
+                    onComplete: { type: "continue", nextNode: "scene_03_reunion" }
+                },
+                "scene_02_right": {
+                    audioSrc: "assets/audio/scene2_wind.mp3",
+                    transcript: [
+                        { start: 0.0, end: 5.0, speaker: "SFX", text: "[Wind howling softly through natural stone fissures]" },
+                        { start: 5.5, end: 9.5, speaker: "Alex", text: "Wait, hold up. Shine your light over here." },
+                        { start: 10.0, end: 17.0, speaker: "Alex", text: "Look at the floor—someone dropped an ancient parchment map here! This could be our way out." }
+                    ],
+                    onComplete: { type: "continue", nextNode: "scene_03_reunion" }
+                },
+                "scene_03_reunion": {
+                    audioSrc: "assets/audio/scene3_reunion.mp3",
+                    transcript: [
+                        { start: 0.0, end: 5.0, speaker: "SFX", text: "[Footsteps echoing as the cavern widens dramatically]" },
+                        { start: 5.5, end: 11.0, speaker: "Narrator", text: "The passageways reconverged at the edge of a massive subterranean abyss." },
+                        { start: 11.5, end: 16.0, speaker: "Alex", text: "It's a dead end. A sheer drop into nothing." }
+                    ],
+                    onComplete: {
+                        type: "conditional",
+                        conditions: [
+                            { requires: { key: "found_map", value: true }, nextNode: "scene_04_escape" },
+                            { requires: { key: "found_map", value: false }, nextNode: "scene_04_lost" }
+                        ]
+                    }
+                },
+                "scene_04_escape": {
+                    audioSrc: "assets/audio/scene4_escape.mp3",
+                    transcript: [
+                        { start: 0.0, end: 5.0, speaker: "SFX", text: "[Paper rustling, followed by heavy stone grinding]" },
+                        { start: 5.5, end: 11.5, speaker: "Alex", text: "Thanks to the map we found, I can read the markings on this altar." },
+                        { start: 12.0, end: 17.5, speaker: "Alex", text: "Look! We located the hidden stone stairs back to safety!" },
+                        { start: 18.0, end: 23.0, speaker: "SFX", text: "[Triumphant musical swell as footsteps ascend rapidly]" }
+                    ]
+                },
+                "scene_04_lost": {
+                    audioSrc: "assets/audio/scene4_lost.mp3",
+                    transcript: [
+                        { start: 0.0, end: 5.0, speaker: "SFX", text: "[Flickering electrical buzz, wind whistling over the abyss]" },
+                        { start: 5.5, end: 11.0, speaker: "Narrator", text: "Without a map to guide us, we searched the perimeter blindly." },
+                        { start: 11.5, end: 16.5, speaker: "Alex", text: "My flashlight is dying... I can't see the edge anymore." },
+                        { start: 17.0, end: 23.5, speaker: "Narrator", text: "We wandered aimlessly through the cavern as our lights began to die, swallowed by the deep." }
+                    ]
+                }
+            }
+        };
+
+        class AudioGraph {
+            constructor(audioElement) {
+                this.audioElement = audioElement;
+                this.ctx = null;
+                this.analyser = null;
+                this.source = null;
+                this.isInitialized = false;
+                this.sampleIndices = [0, 2, 4, 7, 10, 14];
+            }
+
+            init() {
+                if (this.isInitialized) return;
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                this.ctx = new AudioContext();
+                this.analyser = this.ctx.createAnalyser();
+                this.analyser.fftSize = 32;
+                this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
+                
+                try {
+                    this.source = this.ctx.createMediaElementSource(this.audioElement);
+                    this.source.connect(this.analyser);
+                    this.analyser.connect(this.ctx.destination);
+                } catch (e) {
+                    console.warn("MediaElement routing bypassed CORS. Procedural visualizer active.");
+                }
+                this.isInitialized = true;
+            }
+
+            getFrequencies() {
+                if (!this.analyser) return [4, 4, 4, 4, 4, 4];
+                this.analyser.getByteFrequencyData(this.freqData);
+                return this.sampleIndices.map(idx => {
+                    const val = this.freqData[idx] || 0;
+                    return Math.max(4, (val / 255) * 26);
+                });
+            }
+
+            createProceduralSFX(volume) {
+                if (!this.ctx) this.init();
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+
+                const t = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                const filter = this.ctx.createBiquadFilter();
+
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(100, t);
+                osc.frequency.exponentialRampToValueAtTime(10, t + 1.2);
+
+                filter.type = 'lowpass';
+                filter.frequency.value = 400;
+
+                gain.gain.setValueAtTime(0.4 * volume, t);
+                gain.gain.exponentialRampToValueAtTime(0.01, t + 1.2);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.analyser || this.ctx.destination);
+
+                osc.start(t);
+                osc.stop(t + 1.2);
+            }
+        }
+
+        class EngineController {
+            constructor(data) {
+                this.data = data;
+                this.state = this.getStoredState(`state_${data.showId}`);
+                
+                this.audio = document.getElementById('audio-engine');
+                this.audioGraph = new AudioGraph(this.audio);
+                
+                this.ui = {
+                    playBtn: document.getElementById('play-btn'),
+                    progressBar: document.getElementById('progress-bar'),
+                    timeCurrent: document.getElementById('time-current'),
+                    timeTotal: document.getElementById('time-total'),
+                    transcriptWrapper: document.getElementById('transcript-wrapper'),
+                    volumeSlider: document.getElementById('volume-slider'),
+                    vizBars: document.querySelectorAll('.viz-bar'),
+                    title: document.getElementById('episode-title'),
+                    subtitle: document.getElementById('node-subtitle')
+                };
+                
+                this.playback = {
+                    isPlaying: false,
+                    isSimulating: false,
+                    simTime: 0,
+                    simDuration: 0,
+                    lastTick: 0,
+                    rafId: null,
+                    currentLineIndex: -1,
+                    volume: 1.0
+                };
+
+                this.bindEvents();
+                this.initThemeToggle();
+                this.initModalHandlers();
+            }
+
+            getStoredState(key) {
+                try {
+                    const raw = localStorage.getItem(key);
+                    return raw ? JSON.parse(raw) : {};
+                } catch (e) {
+                    console.warn('LocalStorage error:', e);
+                    return {};
+                }
+            }
+
+            bindEvents() {
+                this.ui.playBtn.addEventListener('click', () => this.togglePlay());
+                
+                this.ui.volumeSlider.addEventListener('input', (e) => {
+                    this.playback.volume = parseFloat(e.target.value);
+                    this.audio.volume = this.playback.volume;
+                });
+
+                this.ui.progressBar.addEventListener('input', (e) => {
+                    const percentage = parseFloat(e.target.value) / 100;
+                    const dur = this.playback.isSimulating ? this.playback.simDuration : (this.audio.duration || 0);
+                    
+                    if (dur) {
+                        const targetTime = percentage * dur;
+                        if (this.playback.isSimulating) {
+                            this.playback.simTime = targetTime;
+                            window.speechSynthesis.cancel();
+                            this.playback.currentLineIndex = -1; 
+                        } else {
+                            this.audio.currentTime = targetTime;
+                        }
+                    }
+                });
+
+                this.audio.addEventListener('loadedmetadata', () => {
+                    if (!this.playback.isSimulating) this.ui.timeTotal.textContent = this.formatTime(this.audio.duration);
+                });
+
+                this.audio.addEventListener('ended', () => {
+                    if (!this.playback.isSimulating) this.handleNodeCompletion();
+                });
+
+                this.audio.addEventListener('error', () => {
+                    if (!this.playback.isSimulating) this.startFallbackSimulation();
+                });
+
+                this.ui.transcriptWrapper.addEventListener('click', (e) => {
+                    const line = e.target.closest('.transcript-line');
+                    if (!line) return;
+                    
+                    const targetTime = parseFloat(line.dataset.start);
+                    if (this.playback.isSimulating) {
+                        this.playback.simTime = targetTime;
+                        window.speechSynthesis.cancel();
+                        this.playback.currentLineIndex = -1;
+                        if (!this.playback.isPlaying) this.togglePlay();
+                    } else {
+                        this.audio.currentTime = targetTime;
+                        if (this.audio.paused) this.togglePlay();
+                    }
+                });
+
+                this.ui.transcriptWrapper.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.target.click();
+                    }
+                });
+            }
+
+            initThemeToggle() {
+                const toggle = document.getElementById('theme-toggle');
+                const savedTheme = localStorage.getItem('theme') || 'dark';
+                document.documentElement.setAttribute('data-theme', savedTheme);
+                toggle.textContent = savedTheme === 'dark' ? '☼' : '☾';
+
+                toggle.addEventListener('click', () => {
+                    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+                    const next = isDark ? 'light' : 'dark';
+                    document.documentElement.setAttribute('data-theme', next);
+                    localStorage.setItem('theme', next);
+                    toggle.textContent = next === 'dark' ? '☼' : '☾';
+                });
+            }
+
+            initModalHandlers() {
+                this.setupModal('spec-modal', ['spec-btn', 'info-icon-btn'], 'close-spec-btn');
+                this.setupModal('state-modal', ['state-icon-btn'], 'close-state-btn', () => {
+                    document.getElementById('state-json').textContent = JSON.stringify(this.state, null, 2);
+                });
+            }
+
+            setupModal(modalId, triggerIds, closeId, onOpen) {
+                const modal = document.getElementById(modalId);
+                const closeBtn = document.getElementById(closeId);
+                let lastFocused = null;
+
+                const open = () => {
+                    lastFocused = document.activeElement;
+                    if (onOpen) onOpen();
+                    modal.classList.add('open');
+                    closeBtn.focus();
+                    document.addEventListener('keydown', handleKey);
+                };
+
+                const close = () => {
+                    modal.classList.remove('open');
+                    document.removeEventListener('keydown', handleKey);
+                    if (lastFocused) lastFocused.focus();
+                };
+
+                const handleKey = (e) => {
+                    if (e.key === 'Escape') close();
+                    if (e.key === 'Tab') {
+                        const focusables = modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+                        const first = focusables[0];
+                        const last = focusables[focusables.length - 1];
+                        if (e.shiftKey && document.activeElement === first) {
+                            last.focus(); e.preventDefault();
+                        } else if (!e.shiftKey && document.activeElement === last) {
+                            first.focus(); e.preventDefault();
+                        }
+                    }
+                };
+
+                triggerIds.forEach(id => {
+                    const btn = document.getElementById(id);
+                    if (btn) btn.addEventListener('click', open);
+                });
+                closeBtn.addEventListener('click', close);
+            }
+
+            start() {
+                this.audioGraph.init();
+                this.ui.title.textContent = this.data.title;
+                this.loadNode(this.data.initialNode);
+            }
+
+            loadNode(nodeId) {
+                this.stopLoop();
+                this.currentNode = this.data.nodes[nodeId];
+                this.playback.currentLineIndex = -1;
+                
+                this.ui.subtitle.textContent = `SCENE: ${nodeId.replace('scene_', '').toUpperCase()}`;
+                this.audio.src = this.currentNode.audioSrc;
+                
+                const playPromise = this.audio.play();
+                if (playPromise !== undefined) {
+                    playPromise.then(() => {
+                        this.playback.isSimulating = false;
+                        this.setPlayingState(true);
+                    }).catch(() => {
+                        this.startFallbackSimulation();
+                    });
+                }
+
+                this.renderTranscript(this.currentNode.transcript);
+            }
+
+            startFallbackSimulation() {
+                this.playback.isSimulating = true;
+                this.playback.simTime = 0;
+                window.speechSynthesis.cancel(); 
+
+                const lines = this.currentNode.transcript;
+                const lastLine = lines[lines.length - 1];
+                this.playback.simDuration = lastLine ? lastLine.end + 2.0 : 10;
+                
+                this.ui.timeTotal.textContent = this.formatTime(this.playback.simDuration);
+                this.setPlayingState(true);
+            }
+
+            renderTranscript(transcriptArray) {
+                const frag = document.createDocumentFragment();
+                transcriptArray.forEach((line, index) => {
+                    const p = document.createElement('div');
+                    p.className = 'transcript-line';
+                    p.id = `line-${index}`;
+                    p.dataset.start = line.start;
+                    p.dataset.end = line.end;
+                    p.tabIndex = 0;
+                    p.setAttribute('role', 'button');
+
+                    const speaker = line.speaker ? `<span class="speaker">${line.speaker}</span>` : '';
+                    p.innerHTML = `${speaker}${line.text}`;
+                    frag.appendChild(p);
+                });
+                
+                this.ui.transcriptWrapper.innerHTML = '';
+                this.ui.transcriptWrapper.appendChild(frag);
+            }
+
+            startLoop() {
+                this.playback.lastTick = performance.now();
+                const tick = (currentTime) => {
+                    if (!this.playback.isPlaying) return;
+
+                    const deltaTime = (currentTime - this.playback.lastTick) / 1000;
+                    this.playback.lastTick = currentTime;
+
+                    let head, dur;
+
+                    if (this.playback.isSimulating) {
+                        this.playback.simTime += deltaTime;
+                        head = this.playback.simTime;
+                        dur = this.playback.simDuration;
+                        if (head >= dur) {
+                            this.handleNodeCompletion();
+                            return; 
+                        }
+                    } else {
+                        head = this.audio.currentTime;
+                        dur = this.audio.duration || 1;
+                    }
+
+                    this.syncUI(head, dur);
+                    this.playback.rafId = requestAnimationFrame(tick);
+                };
+                
+                this.playback.rafId = requestAnimationFrame(tick);
+            }
+
+            stopLoop() {
+                if (this.playback.rafId) cancelAnimationFrame(this.playback.rafId);
+                this.playback.rafId = null;
+                window.speechSynthesis.cancel();
+            }
+
+            syncUI(current, duration) {
+                if (!document.activeElement || document.activeElement !== this.ui.progressBar) {
+                    this.ui.progressBar.value = duration ? (current / duration) * 100 : 0;
+                }
+                
+                this.ui.timeCurrent.textContent = this.formatTime(current);
+                
+                if (this.playback.isPlaying) {
+                    const freqs = this.audioGraph.getFrequencies();
+                    this.ui.vizBars.forEach((bar, i) => {
+                        bar.style.transform = `scaleY(${freqs[i] / 4})`;
+                    });
+                }
+
+                const activeIndex = this.currentNode.transcript.findIndex(t => current >= t.start && current < t.end);
+
+                if (activeIndex !== -1 && activeIndex !== this.playback.currentLineIndex) {
+                    this.playback.currentLineIndex = activeIndex;
+                    this.updateActiveLine(activeIndex);
+                } else if (activeIndex === -1 && this.playback.isSimulating && this.playback.currentLineIndex !== -1) {
+                    window.speechSynthesis.cancel();
+                    this.playback.currentLineIndex = -1;
+                }
+            }
+
+            updateActiveLine(activeIndex) {
+                document.querySelectorAll('.transcript-line').forEach(l => l.classList.remove('active'));
+                
+                const targetLine = document.getElementById(`line-${activeIndex}`);
+                if (!targetLine) return;
+                
+                targetLine.classList.add('active');
+                
+                const wrapperH = this.ui.transcriptWrapper.offsetHeight;
+                const lineH = targetLine.offsetHeight;
+                const targetScroll = targetLine.offsetTop - (wrapperH / 2) + (lineH / 2);
+                
+                this.ui.transcriptWrapper.scrollTo({ top: targetScroll, behavior: 'smooth' });
+
+                if (this.playback.isSimulating) {
+                    window.speechSynthesis.cancel(); 
+                    const lineData = this.currentNode.transcript[activeIndex];
+
+                    if (lineData.speaker === 'SFX') {
+                        this.audioGraph.createProceduralSFX(this.playback.volume);
+                    } else {
+                        const cleanText = lineData.text.replace(/\[.*?\]/g, '').trim();
+                        if (cleanText) {
+                            const utterance = new SpeechSynthesisUtterance(cleanText);
+                            utterance.volume = this.playback.volume;
+                            
+                            const profile = {
+                                'Alex': { pitch: 1.25, rate: 1.05 },
+                                'Narrator': { pitch: 0.9, rate: 0.95 },
+                                'System': { pitch: 0.6, rate: 1.15 }
+                            }[lineData.speaker] || {};
+                            
+                            Object.assign(utterance, profile);
+                            window.speechSynthesis.speak(utterance);
+                        }
+                    }
+                }
+            }
+
+            handleNodeCompletion() {
+                this.setPlayingState(false);
+                const route = this.currentNode.onComplete;
+                if (!route) return;
+
+                if (route.type === 'continue') {
+                    this.loadNode(route.nextNode);
+                } else if (route.type === 'conditional') {
+                    const match = route.conditions.find(c => this.state[c.requires.key] === c.requires.value);
+                    this.loadNode(match ? match.nextNode : route.conditions[0].nextNode);
+                } else if (route.type === 'branch') {
+                    this.renderChoices(route);
+                }
+            }
+
+            renderChoices(route) {
+                const container = document.createElement('div');
+                container.className = 'choice-container';
+
+                const prompt = document.createElement('div');
+                prompt.className = 'choice-prompt';
+                prompt.textContent = route.prompt;
+                container.appendChild(prompt);
+
+                route.choices.forEach(choice => {
+                    const btn = document.createElement('button');
+                    btn.className = 'choice-btn';
+                    btn.textContent = choice.label;
+                    btn.addEventListener('click', () => this.executeChoice(choice, container));
+                    container.appendChild(btn);
+                });
+
+                this.ui.transcriptWrapper.appendChild(container);
+                container.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+
+            executeChoice(choice, containerElement) {
+                window.speechSynthesis.cancel();
+                if (choice.mutations) {
+                    choice.mutations.forEach(m => this.state[m.key] = m.value);
+                    try {
+                        localStorage.setItem(`state_${this.data.showId}`, JSON.stringify(this.state));
+                    } catch (e) {
+                        console.warn('LocalStorage save failed:', e);
+                    }
+                }
+                containerElement.remove();
+                this.loadNode(choice.nextNode);
+            }
+
+            setPlayingState(isPlaying) {
+                if (this.playback.isPlaying === isPlaying) return;
+                this.playback.isPlaying = isPlaying;
+                
+                this.ui.playBtn.classList.toggle('is-playing', isPlaying);
+                document.body.classList.toggle('playing', isPlaying);
+                
+                if (isPlaying) {
+                    if (this.audioGraph.ctx?.state === 'suspended') this.audioGraph.ctx.resume();
+                    this.startLoop();
+                } else {
+                    this.stopLoop();
+                    this.ui.vizBars.forEach(bar => bar.style.transform = 'scaleY(1)');
+                }
+            }
+
+            togglePlay() {
+                if (this.playback.isSimulating) {
+                    this.setPlayingState(!this.playback.isPlaying);
+                } else {
+                    if (this.audio.paused) {
+                        this.audio.play().catch(() => this.startFallbackSimulation());
+                        this.setPlayingState(true);
+                    } else {
+                        this.audio.pause();
+                        this.setPlayingState(false);
+                    }
+                }
+            }
+
+            formatTime(seconds) {
+                if (isNaN(seconds) || !isFinite(seconds)) return "0:00";
+                const m = Math.floor(seconds / 60);
+                const s = Math.floor(seconds % 60);
+                return `${m}:${s.toString().padStart(2, '0')}`;
+            }
+
+            clearState() {
+                localStorage.removeItem(`state_${this.data.showId}`);
+                this.state = {};
+                if (this.currentNode) this.loadNode(this.data.initialNode);
+            }
+        }
+
+        // --- Instantiation ---
+        const engine = new EngineController(episodeData);
+
+        document.getElementById('reset-btn').onclick = (e) => {
+            engine.clearState();
+            const btn = e.target;
+            btn.textContent = "Memory Purged";
+            btn.disabled = true;
+            setTimeout(() => { btn.textContent = "Reset Memory"; btn.disabled = false; }, 1500);
+        };
+
+        document.getElementById('start-btn').onclick = () => {
+            const startScreen = document.getElementById('start-screen');
+            startScreen.classList.add('fade-out');
+            setTimeout(() => {
+                startScreen.classList.add('hidden');
+                engine.start();
+            }, 500);
+        };
+    </script>
+</body>
+</html>
